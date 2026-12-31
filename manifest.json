@@ -1,0 +1,25 @@
+{
+  "name": "VINYL ROOM - Audio-Reactive Ambient Studio",
+  "short_name": "VINYL ROOM",
+  "description": "Ambient vinyl record player with Liquid Glass UI, 21 24/7 radio stations, EQ presets, Sleep Timer, and audio-reactive visuals.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#07070c",
+  "theme_color": "#07070c",
+  "icons": [
+    {
+      "src": "assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
