@@ -1,30 +1,39 @@
 # VINYL ROOM — Desktop Studio PWA
 
-An ambient vinyl record player web app designed for desktop monitors, iPad, iPhone, and GitHub Pages. Built as a zero-build, static Progressive Web App with a Liquid Glass / Matte Studio UI, real-time audio-reactive visuals, progressive tonearm tracking, 21 curated stations, local audio playback, and YouTube / YT Music support.
+An ambient vinyl record player web app designed for desktop monitors, iPad, iPhone, and GitHub Pages. Built as a **zero-build, offline-capable static Progressive Web App** with precompiled Tailwind CSS, modular native ES JavaScript, a Liquid Glass / Matte Studio UI, real-time audio-reactive visuals, procedural ambient soundscapes, Focus/Pomodoro timer, live radio metadata, ID3/IndexedDB local playback, and YouTube / YT Music support.
 
 ---
 
 ## Highlights
 
-- **Realistic Turntable Physics**: Delta-time normalized vinyl spin across 60Hz, 120Hz ProMotion, and 144Hz displays, touch-swipe track switching on the vinyl disc, and progressive tonearm tracking that moves from the outer lead-in groove (`22 deg`) to the inner run-out groove (`43 deg`) based on elapsed song time.
-- **21 Built-In Stations + Custom Sources**:
+- **Realistic & Interactive Turntable**:
+  - Delta-time normalized vinyl spin across 60Hz, 120Hz ProMotion, and 144Hz displays.
+  - **33⅓ / 45 RPM Speed Switch** on the plinth (syncs vinyl spin, local track speed, and offline synth pitch/tempo).
+  - **Draggable Tonearm Scrubbing**: Drag the headshell to scrub local or YouTube tracks directly on the platter.
+  - **4 Vinyl Pressing Finishes**: `Obsidian`, `Smoke`, `Amber`, and `Splatter`.
+  - Touch-swipe left/right on the vinyl disc to switch tracks; tap the disc to play or pause.
+- **21 Built-In Stations + Live Now Playing Metadata**:
   - 20 live 24/7 online radio streams spanning Lo-Fi, Chillhop, Jazz, Synthwave, Vaporwave, Electro, and Ambient.
+  - **Live Track Metadata**: Automatically polls verified CORS-enabled APIs (Code Radio, 6 SomaFM channels, and FIP Jazz / Groove / Electro) to display live song titles, artists, and album art on the vinyl label.
   - 1 built-in offline Web Audio synthesizer (`Midnight Velvet Synth`) for zero-network listening.
-  - **Local Audio Upload**: Supports `.mp3`, `.wav`, `.m4a`, `.mp4a`, `.mp4`, `.aac`, `.ogg`, `.flac`, `.opus`, and `.webm` with timeline seeking, pitch control, and full real-time FFT.
-  - **Custom Radio & YouTube / YT Music**: Add direct Icecast/Shoutcast stream URLs or YouTube/YT Music videos and playlists with a collapsible floating mini player.
+- **Smart Local Audio Library (ID3 + IndexedDB)**:
+  - Supports `.mp3`, `.wav`, `.m4a`, `.mp4a`, `.mp4`, `.aac`, `.ogg`, `.flac`, `.opus`, and `.webm`.
+  - Pure-JS **ID3v2.3 / v2.4 parser** extracts song title, artist, album, and embedded cover art.
+  - Persists uploaded tracks in **IndexedDB** so your local crate survives page refreshes (removable from the crate anytime).
+- **Procedural Ambient Soundscape Mixer**:
+  - Offline Web Audio layers mixed beneath any radio, local, synth, or YouTube source: **Vinyl Crackle & Dust**, **Rain on Window**, **Warm Fireplace**, and **Tape / Room Hum**.
+  - Quick soundscape presets (`Pure Vinyl`, `Rainy Night`, `Cozy Loft`, `Clear`) + toggleable **Needle Drop SFX**.
+- **Built-In Focus / Pomodoro Timer**:
+  - `25 / 5`, `50 / 10`, and `15 / 3` presets with live header countdown, Web Audio chime notification, optional auto-pause music on break, and daily completed session counter.
 - **Dual-Engine Studio Telemetry & Reactive Aura**:
-  - **REAL FFT / LIVE FFT**: Reads live 3-band Web Audio frequency data (`BASS`, `MID`, `HIGH`) directly from local tracks, the built-in synth, and CORS-enabled radio streams, with automatic onset punch and quiet-break latching.
-  - **STREAM SYNC**: Automatically engages a 5-profile psychoacoustic Analog VU model (Lo-Fi, Chillhop, Jazz, Synth, Ambient) whenever a radio stream or YouTube player restricts raw audio extraction, keeping the telemetry meters, turntable aura, Aurora orbs, 72-bar Halo, and Wave horizon smoothly reactive to station tempo, volume, and Tone EQ.
+  - **REAL FFT / LIVE FFT**: Reads live 3-band Web Audio frequency data (`BASS`, `MID`, `HIGH`) directly from local tracks, the built-in synth, ambience layers, and CORS-enabled radio streams.
+  - **STREAM SYNC**: Automatically engages a 5-profile psychoacoustic Analog VU model whenever a radio stream or YouTube player restricts raw audio extraction, displaying a `BYPASSED` badge beside Tone EQ.
 - **Liquid Glass & Matte Studio Themes**:
-  - **Dark / Light / Auto** theme switching (follows system preference in Auto mode) with dynamic album-art color extraction.
-  - **Liquid Glass Toggle**: Switch between translucent frosted glass (with adjustable clarity slider) and crisp zero-blur Matte Studio surfaces.
-  - **Custom Backdrops & Idle Dim**: Built-in studio backdrop presets, custom image upload, dim level control, and idle desk screensaver mode.
-- **Studio Audio Controls**:
-  - **Tone EQ**: `Flat`, `Warm`, `Bass`, `Night`, plus a **Custom 3-Band EQ** (`Low`, `Mid`, `High`) powered by Web Audio `BiquadFilterNode`.
-  - **Playback & Automation**: Pitch adjustment (`-8%` to `+8%`), track crossfade (`OFF`, `2s`, `4s`, `6s`), Sleep Timer with smooth fade-out, Auto-Reconnect for streams, Favorites, Custom Collections, and Media Session API integration (lock-screen & hardware media keys).
-- **Power & Smoothness Optimized**:
-  - Offscreen pre-rendered radial glow, orb, and stardust sprites with precomputed 72-bar trigonometric lookup tables.
-  - Adaptive canvas DPR scaling, dirty-checked GPU-composited transforms, automatic 5-second idle `AudioContext.suspend()`, and full animation pause when the browser tab is hidden.
+  - **Dark / Light / Auto** theme switching with dynamic album-art color extraction and adjustable Liquid Glass clarity.
+  - Built-in backdrop presets, custom image upload, dim control, and idle desk screensaver mode.
+- **Complete Backup & Shareable Presets**:
+  - Export/Import full JSON backups (stations, favorites, collections, EQ, ambience, theme, backdrop, RPM, pitch, finish).
+  - Copy a **Share Preset Link** (`#preset=...`) to share your studio setup with one URL.
 
 ---
 
@@ -53,22 +62,35 @@ An ambient vinyl record player web app designed for desktop monitors, iPad, iPho
 | `F` | Toggle Fullscreen |
 | `Esc` | Close active modal |
 
-*Touch devices*: Swipe left or right directly on the vinyl disc to switch tracks, and tap the disc to play or pause.
-
 ---
 
 ## Project Structure
 
 ```text
 .
-├── index.html            # Main application (HTML, CSS, Audio Engine, Canvas Visualizer)
-├── manifest.json         # PWA web app manifest (standalone display, theme metadata)
-├── sw.js                 # Service Worker for offline app-shell caching (vinyl-room-v3)
+├── index.html            # Semantic HTML shell (links static CSS & ES module entrypoint)
+├── manifest.json         # PWA web app manifest (separate any & maskable icons)
+├── sw.js                 # Service Worker for offline app-shell caching (vinyl-room-v4)
 ├── README.md             # Project documentation
+├── css/
+│   ├── tailwind.css      # Precompiled minified Tailwind CSS v3.4.17 (offline-ready)
+│   └── studio.css        # Liquid Glass, Matte Studio, Light Mode, Turntable & Finishes
+├── js/
+│   ├── app.js            # State store, DOM bindings, safe crate rendering & bootstrap
+│   ├── audio.js          # Web Audio engine (FFT, EQ, RPM/Pitch, Crossfade, Sleep Timer)
+│   ├── ambience.js       # Procedural soundscape mixer & needle drop SFX
+│   ├── id3.js            # Pure-JS ID3v2.3 / v2.4 metadata & cover art parser
+│   ├── metadata.js       # Live Now Playing poller (Code Radio, SomaFM, FIP)
+│   ├── pomodoro.js       # Focus / Pomodoro timer with chime & daily counter
+│   ├── stations.js       # 21 curated stations, EQ/backdrop presets & vinyl finishes
+│   ├── storage.js        # IndexedDB local tracks, localStorage prefs, backup & share links
+│   ├── utils.js          # HTML escaping, URL sanitization, time format & focus trap
+│   ├── visualizer.js     # Audio-reactive Canvas, Stream Sync, spin & draggable tonearm
+│   └── youtube.js        # Stabilized YouTube / YT Music IFrame engine & mini-dock
 └── assets/
-    ├── cover-amber.jpg   # Studio vinyl cover artwork (Amber)
-    ├── cover-tokyo.jpg   # Studio vinyl cover artwork (Tokyo)
-    ├── cover-velvet.jpg  # Studio vinyl cover artwork (Velvet)
+    ├── cover-amber.jpg   # Optimized 512x512 studio vinyl cover artwork (Amber)
+    ├── cover-tokyo.jpg   # Optimized 512x512 studio vinyl cover artwork (Tokyo)
+    ├── cover-velvet.jpg  # Optimized 512x512 studio vinyl cover artwork (Velvet)
     ├── icon-192.png      # PWA app icon (192x192)
     └── icon-512.png      # PWA app icon (512x512)
 ```
@@ -77,7 +99,7 @@ An ambient vinyl record player web app designed for desktop monitors, iPad, iPho
 
 ## Running Locally
 
-Because Service Workers and ES/media APIs work best over HTTP(S), serve the folder with any static local server:
+Because ES modules and Service Workers require HTTP(S), serve the folder with any static local server:
 
 ```bash
 # Python 3
@@ -93,17 +115,9 @@ Then open `http://localhost:8080` in your browser.
 
 ## Deploying to GitHub Pages
 
-1. Place `index.html`, `manifest.json`, `sw.js`, `README.md`, and the `assets/` folder in the root of your GitHub repository.
-2. Push your changes to the `main` branch.
-3. In your repository, go to **Settings -> Pages**.
-4. Under **Build and deployment**, select **Deploy from a branch**, choose `main` and `/ (root)`, then click **Save**.
-5. Once live, open your GitHub Pages URL:
+1. Commit and push `index.html`, `manifest.json`, `sw.js`, `README.md`, `css/`, `js/`, and `assets/` to the `main` branch.
+2. In your repository, go to **Settings -> Pages**.
+3. Under **Build and deployment**, select **Deploy from a branch**, choose `main` and `/ (root)`, then click **Save**.
+4. Once live, open your GitHub Pages URL:
    - **Desktop (Chrome / Edge)**: Click the **Install App** icon in the address bar.
    - **iPad / iPhone (Safari)**: Tap **Share -> Add to Home Screen**.
-
----
-
-## Browser & Platform Notes
-
-- **Live Radio Streams & FFT**: Stations that expose audio headers run in `LIVE FFT` mode using real Web Audio spectrum data; stations without cross-origin audio headers and YouTube embeds automatically fall back to `STREAM SYNC` so playback, telemetry, and background aura remain uninterrupted.
-- **PWA Updates**: After deploying an update to GitHub Pages, refresh the page once (or reopen the installed PWA) so `sw.js` activates the latest cached shell.
