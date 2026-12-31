@@ -96,6 +96,7 @@ export function savePrefsData(state) {
       rpm: state.rpm,
       vinylFinish: state.vinylFinish,
       repeatMode: state.repeatMode,
+      shuffle: Boolean(state.shuffle),
       autoReconnect: state.autoReconnect,
       dynamicColorSync: state.dynamicColorSync,
       themeMode: state.themeMode,
@@ -148,6 +149,7 @@ export function sanitizeCustomStation(raw) {
     ytVideoId,
     ytListId,
     ytStartIndex: Math.max(0, Math.floor(Number(raw.ytStartIndex) || 0)),
+    ytStartSeconds: Math.max(0, Math.floor(Number(raw.ytStartSeconds) || 0)),
     bpm: clamp(raw.bpm || 86, 55, 160),
     cover,
     accent1: validHex(raw.accent1, '#d946ef'),
@@ -183,6 +185,7 @@ export function saveCustomStations(records) {
         ytVideoId: r.ytVideoId || '',
         ytListId: r.ytListId || '',
         ytStartIndex: r.ytStartIndex || 0,
+        ytStartSeconds: r.ytStartSeconds || 0,
         bpm: r.bpm || 86,
         cover: r.cover,
         accent1: r.accent1,
@@ -213,6 +216,7 @@ export function buildBackupPayload(state, records) {
       rpm: state.rpm,
       vinylFinish: state.vinylFinish,
       repeatMode: state.repeatMode,
+      shuffle: Boolean(state.shuffle),
       autoReconnect: state.autoReconnect,
       dynamicColorSync: state.dynamicColorSync,
       themeMode: state.themeMode,
@@ -285,7 +289,8 @@ export function sanitizeImportedPrefs(raw) {
   if (typeof p.pitchPercent === 'number') out.pitchPercent = clamp(p.pitchPercent, -8, 8);
   if (p.rpm === 33 || p.rpm === 45) out.rpm = p.rpm;
   if (VINYL_FINISHES.includes(p.vinylFinish)) out.vinylFinish = p.vinylFinish;
-  if (['one', 'all'].includes(p.repeatMode)) out.repeatMode = p.repeatMode;
+  if (['off', 'all', 'one'].includes(p.repeatMode)) out.repeatMode = p.repeatMode;
+  if (typeof p.shuffle === 'boolean') out.shuffle = p.shuffle;
   if (typeof p.autoReconnect === 'boolean') out.autoReconnect = p.autoReconnect;
   if (typeof p.dynamicColorSync === 'boolean') out.dynamicColorSync = p.dynamicColorSync;
   if (['dark', 'light', 'auto'].includes(p.themeMode)) out.themeMode = p.themeMode;

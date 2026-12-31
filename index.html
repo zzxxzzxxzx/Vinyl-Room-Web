@@ -14,8 +14,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/tailwind.css?v=6" />
-  <link rel="stylesheet" href="css/studio.css?v=6" />
+  <link rel="stylesheet" href="css/tailwind.css?v=7" />
+  <link rel="stylesheet" href="css/studio.css?v=7" />
 </head>
 <body class="antialiased selection:bg-fuchsia-500/30 selection:text-white">
   <!-- Custom Wallpaper Backdrop & Dimming Veil -->
@@ -191,7 +191,7 @@
 
           <div class="flex flex-col gap-3 pt-1">
             <div class="flex items-center justify-center gap-2.5 sm:gap-3.5 w-full">
-              <button id="ytShuffleBtn" type="button" aria-label="Shuffle Playlist" title="Shuffle Playlist" class="glass-pill p-2.5 rounded-full text-white/65 hover:text-white shrink-0">
+              <button id="ytShuffleBtn" type="button" aria-label="Toggle Shuffle" aria-pressed="false" title="Shuffle: OFF" class="glass-pill p-2.5 rounded-full text-white/65 hover:text-white shrink-0">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 4 20 4 20 8"/><line x1="4" y1="20" x2="20" y2="4"/><polyline points="20 16 20 20 16 20"/><line x1="15" y1="15" x2="20" y2="20"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
               </button>
               <button id="prevTrackBtn" type="button" aria-label="Previous Station" title="Previous (Left Arrow)" class="glass-pill p-2.5 rounded-full text-white/80 hover:text-white shrink-0">
@@ -204,10 +204,10 @@
                 <svg class="w-[18px] h-[18px] fill-current" viewBox="0 0 24 24"><polygon points="5,5 15,12 5,19"/><rect x="17.5" y="5" width="2.5" height="14" rx="1"/></svg>
               </button>
               <div class="relative inline-flex shrink-0">
-                <button id="repeatModeBtn" type="button" aria-label="Toggle Repeat or Auto-Next" title="Local Repeat: One" class="glass-pill p-2.5 rounded-full text-white/75 hover:text-white shrink-0">
+                <button id="repeatModeBtn" type="button" aria-label="Repeat mode: All" title="Repeat: All (Loop queue)" class="glass-pill active p-2.5 rounded-full text-fuchsia-300 hover:text-white shrink-0">
                   <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 2 21 6 17 10"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><polyline points="7 22 3 18 7 14"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg>
                 </button>
-                <span id="repeatOneDot" class="pointer-events-none absolute -top-1 -right-1 z-20 text-[9px] font-mono-num font-bold bg-fuchsia-500 text-white w-4 h-4 rounded-full flex items-center justify-center ring-2 ring-[#07070c] shadow-md">1</span>
+                <span id="repeatOneDot" class="hidden pointer-events-none absolute -top-1 -right-1 z-20 text-[9px] font-mono-num font-bold bg-fuchsia-500 text-white w-4 h-4 rounded-full flex items-center justify-center ring-2 ring-[#07070c] shadow-md">1</span>
               </div>
             </div>
 
@@ -727,6 +727,6 @@
   <audio id="streamAudioEl" crossorigin="anonymous" preload="none" playsinline webkit-playsinline></audio>
   <audio id="streamFallbackEl" preload="none" playsinline webkit-playsinline></audio>
 
-  <script type="module" src="js/app.js?v=6"></script>
+  <script type="module" src="js/app.js?v=7"></script>
 </body>
 </html>

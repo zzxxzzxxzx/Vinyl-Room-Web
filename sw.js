@@ -1,11 +1,11 @@
-const CACHE_NAME = 'vinyl-room-v6';
+const CACHE_NAME = 'vinyl-room-v7';
 const APP_SHELL = [
   './',
   './index.html',
   './manifest.json',
-  './css/tailwind.css?v=6',
-  './css/studio.css?v=6',
-  './js/app.js?v=6',
+  './css/tailwind.css?v=7',
+  './css/studio.css?v=7',
+  './js/app.js?v=7',
   './js/utils.js',
   './js/stations.js',
   './js/storage.js',

@@ -370,6 +370,7 @@ export function createVisualizer({
       e.stopPropagation();
       activePointerId = e.pointerId;
       isDraggingArm = true;
+      state.isUserSeeking = true;
       draggedArmAngle = angleFromEvent(e);
       els.tonearm.classList.add('is-dragging');
       try { handle.setPointerCapture(e.pointerId); } catch (_) {}
@@ -388,6 +389,7 @@ export function createVisualizer({
     function finishDrag(e) {
       if (!isDraggingArm || e.pointerId !== activePointerId) return;
       isDraggingArm = false;
+      state.isUserSeeking = false;
       els.tonearm.classList.remove('is-dragging');
       try { handle.releasePointerCapture(e.pointerId); } catch (_) {}
       applyDragProgress(draggedArmAngle);

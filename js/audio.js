@@ -14,6 +14,7 @@ export function createAudioEngine({
   onSavePrefs,
   onPlaybackUI,
   onStepTrack,
+  onTrackEnded,
   getYouTube,
   onLiveMetaStart,
   onLiveMetaStop
@@ -40,6 +41,12 @@ export function createAudioEngine({
   let autoCrossfadeFired = false;
   let streamReconnectCount = 0;
   let streamReconnectTimer = null;
+  let streamWatchdogTimer = null;
+  let streamSessionId = 0;
+  let currentStreamRecId = '';
+  let lastStreamAttemptRecId = '';
+  let currentLocalRecId = '';
+  let localConsecutiveErrors = 0;
   let audioSuspendTimer = null;
 
   const ambience = createAmbienceEngine({
@@ -442,8 +449,34 @@ export function createAudioEngine({
     });
   }
 
+  function clearStreamWatchdog() {
+    if (streamWatchdogTimer) {
+      clearTimeout(streamWatchdogTimer);
+      streamWatchdogTimer = null;
+    }
+  }
+
+  function armStreamWatchdog(rec, isFallback, sessionId) {
+    clearStreamWatchdog();
+    streamWatchdogTimer = setTimeout(() => {
+      streamWatchdogTimer = null;
+      if (sessionId !== streamSessionId) return;
+      const active = records[state.activeRecordIndex];
+      if (!state.isPlaying || !active || active.type !== 'stream' || active.id !== rec.id) return;
+      if (!isFallback && !state.usingFallbackStream) {
+        playFallbackDirectStream(rec);
+      } else {
+        scheduleStreamReconnect(rec);
+      }
+    }, 12000);
+  }
+
   function stopAllStreams() {
+    streamSessionId++;
+    currentStreamRecId = '';
     clearTimeout(streamReconnectTimer);
+    streamReconnectTimer = null;
+    clearStreamWatchdog();
     state.streamBuffering = false;
     state.usingFallbackStream = false;
     state.streamConfirmedLiveFft = false;
@@ -459,30 +492,44 @@ export function createAudioEngine({
     if (!state.isPlaying) return;
     const active = records[state.activeRecordIndex];
     if (!active || active.id !== rec.id) return;
+    const sessionId = ++streamSessionId;
+    currentStreamRecId = rec.id;
     state.usingFallbackStream = true;
     state.streamBuffering = true;
+    clearStreamWatchdog();
     onPlaybackUI();
+    els.streamAudioEl.pause();
+    els.streamAudioEl.removeAttribute('src');
     els.streamFallbackEl.src = rec.streamUrl;
     // Always respect sleepFadeMultiplier, crossfadeMultiplier, and mute state
     syncAudioVolumes();
-    els.streamFallbackEl.play().catch(() => {
-      state.streamBuffering = false;
-      triggerStreamFadeInIfWaiting();
-      onPlaybackUI();
-      onToast('Station temporarily unavailable. Try another station.');
+    armStreamWatchdog(rec, true, sessionId);
+    els.streamFallbackEl.play().catch((err) => {
+      if (sessionId !== streamSessionId) return;
+      if (err && err.name === 'AbortError') return;
+      scheduleStreamReconnect(rec);
     });
   }
 
-  function playActiveStream(rec) {
+  function playActiveStream(rec, { isReconnect = false } = {}) {
     stopSynthLoop();
     els.customAudioEl.pause();
+    if (!isReconnect && lastStreamAttemptRecId !== rec.id) {
+      streamReconnectCount = 0;
+    }
+    lastStreamAttemptRecId = rec.id;
     stopAllStreams();
+    const sessionId = ++streamSessionId;
+    currentStreamRecId = rec.id;
     state.streamBuffering = true;
     state.usingFallbackStream = false;
     onPlaybackUI();
 
     els.streamAudioEl.src = rec.streamUrl;
-    els.streamAudioEl.play().catch(() => {
+    armStreamWatchdog(rec, false, sessionId);
+    els.streamAudioEl.play().catch((err) => {
+      if (sessionId !== streamSessionId) return;
+      if (err && err.name === 'AbortError') return;
       if (state.isPlaying && !state.usingFallbackStream) {
         playFallbackDirectStream(rec);
       }
@@ -490,6 +537,9 @@ export function createAudioEngine({
   }
 
   function scheduleStreamReconnect(rec) {
+    clearStreamWatchdog();
+    const active = records[state.activeRecordIndex];
+    if (!state.isPlaying || !active || active.id !== rec.id) return;
     if (!state.autoReconnect || streamReconnectCount >= 3) {
       state.streamBuffering = false;
       triggerStreamFadeInIfWaiting();
@@ -498,15 +548,41 @@ export function createAudioEngine({
       return;
     }
     streamReconnectCount++;
-    const delayMs = streamReconnectCount * 2500;
+    const delayMs = streamReconnectCount * 2200;
+    const expectedSession = streamSessionId;
     onToast(`Reconnecting stream (${streamReconnectCount}/3)...`);
     clearTimeout(streamReconnectTimer);
     streamReconnectTimer = setTimeout(() => {
+      streamReconnectTimer = null;
+      if (expectedSession !== streamSessionId) return;
       const cur = records[state.activeRecordIndex];
       if (state.isPlaying && cur && cur.id === rec.id) {
-        playActiveStream(cur);
+        playActiveStream(cur, { isReconnect: true });
       }
     }, delayMs);
+  }
+
+  function reconnectActiveStream() {
+    const cur = records[state.activeRecordIndex];
+    if (!state.isPlaying || !cur || cur.type !== 'stream') return;
+    streamReconnectCount = 0;
+    playActiveStream(cur, { isReconnect: true });
+  }
+
+  function restartLocalTrack() {
+    const rec = records[state.activeRecordIndex];
+    if (!rec || rec.type !== 'local') return;
+    autoCrossfadeFired = false;
+    els.customAudioEl.currentTime = 0;
+    els.customAudioEl.playbackRate = getSpeedMultiplier();
+    els.customAudioEl.play().catch(() => {
+      state.isPlaying = false;
+      onPlaybackUI();
+    });
+  }
+
+  function resetAutoCrossfade() {
+    autoCrossfadeFired = false;
   }
 
   function togglePlay(forceState, { waitStreamFade = false } = {}) {
@@ -526,8 +602,11 @@ export function createAudioEngine({
         stopAllStreams();
         stopSynthLoop();
         onLiveMetaStop();
-        if (els.customAudioEl.src !== rec.fileUrl) {
+        if (currentLocalRecId !== rec.id || !els.customAudioEl.getAttribute('src')) {
+          currentLocalRecId = rec.id;
           els.customAudioEl.src = rec.fileUrl;
+        } else if (els.customAudioEl.ended) {
+          els.customAudioEl.currentTime = 0;
         }
         els.customAudioEl.loop = (state.repeatMode === 'one');
         els.customAudioEl.playbackRate = getSpeedMultiplier();
@@ -625,8 +704,12 @@ export function createAudioEngine({
 
   function bindAudioElementEvents() {
     els.streamAudioEl.addEventListener('playing', () => {
+      const rec = records[state.activeRecordIndex];
+      if (!els.streamAudioEl.getAttribute('src') || !rec || rec.id !== currentStreamRecId) return;
       streamReconnectCount = 0;
       clearTimeout(streamReconnectTimer);
+      streamReconnectTimer = null;
+      clearStreamWatchdog();
       state.streamBuffering = false;
       state.usingFallbackStream = false;
       triggerStreamFadeInIfWaiting();
@@ -635,60 +718,125 @@ export function createAudioEngine({
 
     els.streamAudioEl.addEventListener('waiting', () => {
       const rec = records[state.activeRecordIndex];
-      if (state.isPlaying && rec && rec.type === 'stream' && !state.usingFallbackStream) {
-        state.streamBuffering = true;
-        onPlaybackUI();
-      }
+      if (!els.streamAudioEl.getAttribute('src') || !state.isPlaying || !rec || rec.id !== currentStreamRecId || state.usingFallbackStream) return;
+      state.streamBuffering = true;
+      armStreamWatchdog(rec, false, streamSessionId);
+      onPlaybackUI();
+    });
+
+    els.streamAudioEl.addEventListener('stalled', () => {
+      const rec = records[state.activeRecordIndex];
+      if (!els.streamAudioEl.getAttribute('src') || !state.isPlaying || !rec || rec.id !== currentStreamRecId || state.usingFallbackStream) return;
+      armStreamWatchdog(rec, false, streamSessionId);
     });
 
     els.streamAudioEl.addEventListener('error', () => {
       const rec = records[state.activeRecordIndex];
-      if (!state.isPlaying || !rec || rec.type !== 'stream' || state.usingFallbackStream) return;
+      if (!els.streamAudioEl.getAttribute('src') || !state.isPlaying || !rec || rec.type !== 'stream' || rec.id !== currentStreamRecId || state.usingFallbackStream) return;
       playFallbackDirectStream(rec);
     });
 
     els.streamFallbackEl.addEventListener('playing', () => {
+      const rec = records[state.activeRecordIndex];
+      if (!els.streamFallbackEl.getAttribute('src') || !rec || rec.id !== currentStreamRecId) return;
       streamReconnectCount = 0;
       clearTimeout(streamReconnectTimer);
+      streamReconnectTimer = null;
+      clearStreamWatchdog();
       state.streamBuffering = false;
       triggerStreamFadeInIfWaiting();
       onPlaybackUI();
     });
 
+    els.streamFallbackEl.addEventListener('waiting', () => {
+      const rec = records[state.activeRecordIndex];
+      if (!els.streamFallbackEl.getAttribute('src') || !state.isPlaying || !rec || rec.id !== currentStreamRecId) return;
+      state.streamBuffering = true;
+      armStreamWatchdog(rec, true, streamSessionId);
+      onPlaybackUI();
+    });
+
+    els.streamFallbackEl.addEventListener('stalled', () => {
+      const rec = records[state.activeRecordIndex];
+      if (!els.streamFallbackEl.getAttribute('src') || !state.isPlaying || !rec || rec.id !== currentStreamRecId) return;
+      armStreamWatchdog(rec, true, streamSessionId);
+    });
+
     els.streamFallbackEl.addEventListener('error', () => {
       const rec = records[state.activeRecordIndex];
-      if (!state.isPlaying || !rec || rec.type !== 'stream') return;
+      if (!els.streamFallbackEl.getAttribute('src') || !state.isPlaying || !rec || rec.type !== 'stream' || rec.id !== currentStreamRecId) return;
       scheduleStreamReconnect(rec);
+    });
+
+    els.customAudioEl.addEventListener('playing', () => {
+      localConsecutiveErrors = 0;
+      state.streamBuffering = false;
+      onPlaybackUI();
+    });
+
+    els.customAudioEl.addEventListener('error', () => {
+      const rec = records[state.activeRecordIndex];
+      if (!els.customAudioEl.getAttribute('src') || !state.isPlaying || !rec || rec.type !== 'local') return;
+      if (state.repeatMode === 'all' && records.length > 1 && localConsecutiveErrors < 3) {
+        localConsecutiveErrors++;
+        onToast(`Unable to play "${rec.title}". Skipping...`);
+        onStepTrack(1);
+        return;
+      }
+      localConsecutiveErrors = 0;
+      state.streamBuffering = false;
+      state.isPlaying = false;
+      onPlaybackUI();
+      onToast(`Unable to play "${rec.title}".`);
     });
 
     els.customAudioEl.addEventListener('ended', () => {
       const rec = records[state.activeRecordIndex];
-      if (state.isPlaying && rec && rec.type === 'local' && state.repeatMode === 'all') {
+      if (!state.isPlaying || !rec || rec.type !== 'local') return;
+      if (onTrackEnded) {
+        onTrackEnded();
+      } else if (state.repeatMode === 'all') {
         onStepTrack(1);
+      } else if (state.repeatMode === 'off') {
+        state.isPlaying = false;
+        els.customAudioEl.currentTime = 0;
+        onPlaybackUI();
       }
     });
 
     els.customAudioEl.addEventListener('timeupdate', () => {
       const dur = els.customAudioEl.duration;
       const cur = els.customAudioEl.currentTime;
-      els.trackCurrentTime.textContent = formatTime(cur);
-      els.trackDuration.textContent = formatTime(dur);
+      if (!state.isUserSeeking) {
+        els.trackCurrentTime.textContent = formatTime(cur);
+        els.trackDuration.textContent = formatTime(dur);
+      }
       if (Number.isFinite(dur) && dur > 0) {
-        els.trackSeekSlider.value = String(Math.round((cur / dur) * 1000));
-        els.trackSeekSlider.dispatchEvent(new Event('sync-fill'));
+        if (!state.isUserSeeking) {
+          els.trackSeekSlider.value = String(Math.round((cur / dur) * 1000));
+          els.trackSeekSlider.dispatchEvent(new Event('sync-fill'));
+        }
         const rec = records[state.activeRecordIndex];
-        // Only auto-crossfade to next track when Repeat Mode is 'all' (Queue Auto-Next)
+        const remaining = dur - cur;
+        if (autoCrossfadeFired && remaining > state.crossfadeSec + 1) {
+          autoCrossfadeFired = false;
+        }
+        // Only auto-crossfade to next track when Repeat Mode is 'all' and user is not scrubbing
         if (
           state.isPlaying &&
           state.repeatMode === 'all' &&
+          !state.isUserSeeking &&
+          !els.customAudioEl.seeking &&
           rec && rec.type === 'local' &&
           state.crossfadeSec > 0 &&
           dur > state.crossfadeSec + 2 &&
-          (dur - cur) <= state.crossfadeSec &&
+          remaining <= state.crossfadeSec &&
+          remaining > 0.25 &&
           !autoCrossfadeFired
         ) {
           autoCrossfadeFired = true;
-          onStepTrack(1);
+          if (onTrackEnded) onTrackEnded();
+          else onStepTrack(1);
         }
       }
     });
@@ -696,8 +844,10 @@ export function createAudioEngine({
     els.customAudioEl.addEventListener('loadedmetadata', () => {
       els.trackDuration.textContent = formatTime(els.customAudioEl.duration);
       els.trackCurrentTime.textContent = formatTime(0);
-      els.trackSeekSlider.value = '0';
-      els.trackSeekSlider.dispatchEvent(new Event('sync-fill'));
+      if (!state.isUserSeeking) {
+        els.trackSeekSlider.value = '0';
+        els.trackSeekSlider.dispatchEvent(new Event('sync-fill'));
+      }
     });
   }
 
@@ -753,6 +903,9 @@ export function createAudioEngine({
     finishCrossfadeFadeIn,
     setSleepTimer,
     togglePlay,
+    reconnectActiveStream,
+    restartLocalTrack,
+    resetAutoCrossfade,
     playChime,
     bindAudioElementEvents,
     initMediaSessionHandlers,

@@ -50,7 +50,9 @@ import { createPomodoroController } from './pomodoro.js';
     pitchPercent: 0,
     rpm: 33,
     vinylFinish: 'obsidian',
-    repeatMode: 'one',
+    repeatMode: 'all',
+    shuffle: false,
+    isUserSeeking: false,
     autoReconnect: true,
     dynamicColorSync: true,
     themeMode: 'dark',
@@ -82,6 +84,8 @@ import { createPomodoroController } from './pomodoro.js';
   let lastClockDateKey = '';
   let clockIntervalId = null;
   let toastTimer = null;
+  let shuffleBagIds = [];
+  let playHistoryIds = [];
 
   // ==========================================
   // DOM REFERENCES
@@ -200,6 +204,7 @@ import { createPomodoroController } from './pomodoro.js';
     onSavePrefs: savePrefs,
     onPlaybackUI: updatePlaybackUI,
     onStepTrack: (delta) => stepTrack(delta),
+    onTrackEnded: () => handleTrackEnded(),
     getYouTube: () => ytController,
     onLiveMetaStart: (rec) => metadataPoller.start(rec),
     onLiveMetaStop: () => {
@@ -217,7 +222,8 @@ import { createPomodoroController } from './pomodoro.js';
     onPlaybackUI: updatePlaybackUI,
     onRenderList: renderRecordList,
     onSyncMarquees: syncMarquees,
-    onUpdateMediaSession: () => audioEngine.updateMediaSession()
+    onUpdateMediaSession: () => audioEngine.updateMediaSession(),
+    onTrackEnded: () => handleTrackEnded()
   });
 
   visualizer = createVisualizer({
@@ -518,16 +524,90 @@ import { createPomodoroController } from './pomodoro.js';
     }
   }
 
+  function fisherYates(arr) {
+    const copy = arr.slice();
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = copy[i];
+      copy[i] = copy[j];
+      copy[j] = tmp;
+    }
+    return copy;
+  }
+
+  function resetShuffleBag() {
+    shuffleBagIds = [];
+  }
+
+  function pushPlayHistory(recId) {
+    if (!recId) return;
+    if (playHistoryIds[playHistoryIds.length - 1] === recId) return;
+    playHistoryIds.push(recId);
+    if (playHistoryIds.length > 50) playHistoryIds.shift();
+  }
+
+  function pickNextShuffledIdx(poolIdxs, currentIdx) {
+    if (poolIdxs.length <= 1) return poolIdxs[0] ?? 0;
+    const poolIds = poolIdxs.map(i => RECORDS[i] && RECORDS[i].id).filter(Boolean);
+    const poolIdSet = new Set(poolIds);
+    const currentId = RECORDS[currentIdx] ? RECORDS[currentIdx].id : '';
+    shuffleBagIds = shuffleBagIds.filter(id => poolIdSet.has(id) && id !== currentId);
+    if (shuffleBagIds.length === 0) {
+      const refill = poolIds.filter(id => id !== currentId);
+      shuffleBagIds = fisherYates(refill);
+    }
+    const nextId = shuffleBagIds.shift();
+    const found = RECORDS.findIndex(r => r.id === nextId);
+    if (found !== -1 && poolIdxs.includes(found)) return found;
+    const fallback = poolIdxs.filter(i => i !== currentIdx);
+    return fallback[Math.floor(Math.random() * fallback.length)] ?? poolIdxs[0];
+  }
+
+  function popPreviousHistoryIdx(poolIdxs, currentIdx) {
+    const poolIdSet = new Set(poolIdxs.map(i => RECORDS[i] && RECORDS[i].id).filter(Boolean));
+    const currentId = RECORDS[currentIdx] ? RECORDS[currentIdx].id : '';
+    while (playHistoryIds.length > 0) {
+      const prevId = playHistoryIds.pop();
+      if (!prevId || prevId === currentId || !poolIdSet.has(prevId)) continue;
+      const found = RECORDS.findIndex(r => r.id === prevId);
+      if (found !== -1 && poolIdxs.includes(found)) return found;
+    }
+    return -1;
+  }
+
+  function syncShuffleUI() {
+    const on = Boolean(state.shuffle);
+    const ytShuffleBtn = document.getElementById('ytShuffleBtn');
+    if (ytShuffleBtn) {
+      ytShuffleBtn.classList.toggle('active', on);
+      ytShuffleBtn.classList.toggle('text-fuchsia-300', on);
+      ytShuffleBtn.classList.toggle('text-white/65', !on);
+      ytShuffleBtn.setAttribute('aria-pressed', String(on));
+      ytShuffleBtn.title = on ? 'Shuffle: ON' : 'Shuffle: OFF';
+    }
+    if (ytController) ytController.setShuffle(on);
+  }
+
   function syncRepeatUI() {
-    const isOne = state.repeatMode === 'one';
+    const mode = ['off', 'all', 'one'].includes(state.repeatMode) ? state.repeatMode : 'all';
+    state.repeatMode = mode;
+    const isOne = mode === 'one';
+    const isAll = mode === 'all';
     els.customAudioEl.loop = isOne;
     const repeatOneDot = document.getElementById('repeatOneDot');
     const repeatModeBtn = document.getElementById('repeatModeBtn');
     if (repeatOneDot) repeatOneDot.classList.toggle('hidden', !isOne);
     if (repeatModeBtn) {
-      repeatModeBtn.title = isOne ? 'Local Repeat: One Track' : 'Local Playback: Auto-Next';
-      repeatModeBtn.classList.toggle('text-fuchsia-300', !isOne);
+      repeatModeBtn.classList.toggle('active', mode !== 'off');
+      repeatModeBtn.classList.toggle('text-fuchsia-300', mode !== 'off');
+      repeatModeBtn.classList.toggle('text-white/45', mode === 'off');
+      repeatModeBtn.classList.remove('text-white/75');
+      repeatModeBtn.title = isOne
+        ? 'Repeat: One (Loop current track)'
+        : (isAll ? 'Repeat: All (Loop queue)' : 'Repeat: Off (Stop at end)');
+      repeatModeBtn.setAttribute('aria-label', isOne ? 'Repeat mode: One' : (isAll ? 'Repeat mode: All' : 'Repeat mode: Off'));
     }
+    if (ytController) ytController.syncRepeatMode();
   }
 
   function syncSwitches() {
@@ -757,22 +837,61 @@ import { createPomodoroController } from './pomodoro.js';
     });
   }
 
-  function stepTrack(delta) {
+  function handleTrackEnded() {
     const activeRec = RECORDS[state.activeRecordIndex];
-    if (activeRec && activeRec.type === 'youtube' && activeRec.ytListId && state.isPlaying) {
+    if (!activeRec) return;
+    if (state.repeatMode === 'off') {
+      audioEngine.togglePlay(false);
+      if (activeRec.type === 'local') {
+        els.customAudioEl.currentTime = 0;
+      }
+      showToast('Playback finished.');
+      return;
+    }
+    if (state.repeatMode === 'one') {
+      if (activeRec.type === 'local') audioEngine.restartLocalTrack();
+      else if (activeRec.type === 'youtube') ytController.restartCurrent();
+      return;
+    }
+    stepTrack(1, { autoAdvance: true });
+  }
+
+  function stepTrack(delta, { autoAdvance = false } = {}) {
+    const activeRec = RECORDS[state.activeRecordIndex];
+    if (activeRec && activeRec.type === 'youtube' && activeRec.ytListId && state.isPlaying && !autoAdvance) {
       if (ytController.stepPlaylist(delta)) return;
     }
     const pool = getFilteredEntries().map(x => x.idx);
     const list = pool.length > 0 ? pool : RECORDS.map((_, i) => i);
-    if (ytController.isShuffleEnabled() && list.length > 1) {
-      const candidates = list.filter(i => i !== state.activeRecordIndex);
-      const pick = candidates[Math.floor(Math.random() * candidates.length)];
-      selectRecord(pick, true);
-      return;
+    if (list.length === 0) return;
+
+    if (list.length === 1 && autoAdvance && activeRec) {
+      if (activeRec.type === 'local') { audioEngine.restartLocalTrack(); return; }
+      if (activeRec.type === 'youtube') { ytController.restartCurrent(); return; }
     }
-    const pos = list.indexOf(state.activeRecordIndex);
-    const nextPos = pos === -1 ? 0 : (pos + delta + list.length) % list.length;
-    selectRecord(list[nextPos], true);
+
+    const currentId = activeRec ? activeRec.id : '';
+    let nextIdx;
+    if (state.shuffle && list.length > 1) {
+      if (delta < 0) {
+        const histIdx = popPreviousHistoryIdx(list, state.activeRecordIndex);
+        nextIdx = histIdx !== -1 ? histIdx : pickNextShuffledIdx(list, state.activeRecordIndex);
+      } else {
+        pushPlayHistory(currentId);
+        nextIdx = pickNextShuffledIdx(list, state.activeRecordIndex);
+      }
+    } else {
+      if (delta > 0) pushPlayHistory(currentId);
+      const pos = list.indexOf(state.activeRecordIndex);
+      const nextPos = pos === -1 ? 0 : (pos + delta + list.length) % list.length;
+      nextIdx = list[nextPos];
+    }
+
+    if (nextIdx === state.activeRecordIndex && autoAdvance && activeRec) {
+      if (activeRec.type === 'local') { audioEngine.restartLocalTrack(); return; }
+      if (activeRec.type === 'youtube') { ytController.restartCurrent(); return; }
+    }
+    selectRecord(nextIdx, true);
   }
 
   function selectRecord(index, autoPlay = false) {
@@ -1307,16 +1426,43 @@ import { createPomodoroController } from './pomodoro.js';
       btn.addEventListener('click', () => applyRpm(Number(btn.getAttribute('data-rpm')), true));
     });
 
-    els.trackSeekSlider.addEventListener('input', () => {
+    const beginSeek = () => { state.isUserSeeking = true; };
+    const endSeek = () => {
+      if (!state.isUserSeeking) return;
+      state.isUserSeeking = false;
       const rec = RECORDS[state.activeRecordIndex];
       const ratio = Number(els.trackSeekSlider.value) / 1000;
       if (rec && rec.type === 'youtube') {
         ytController.seekRatio(ratio);
-        return;
+      } else if (rec && rec.type === 'local') {
+        const dur = els.customAudioEl.duration;
+        if (Number.isFinite(dur) && dur > 0) {
+          audioEngine.resetAutoCrossfade();
+          els.customAudioEl.currentTime = ratio * dur;
+        }
       }
-      const dur = els.customAudioEl.duration;
-      if (Number.isFinite(dur) && dur > 0) {
-        els.customAudioEl.currentTime = ratio * dur;
+    };
+    els.trackSeekSlider.addEventListener('pointerdown', beginSeek);
+    els.trackSeekSlider.addEventListener('touchstart', beginSeek, { passive: true });
+    els.trackSeekSlider.addEventListener('pointerup', endSeek);
+    els.trackSeekSlider.addEventListener('pointercancel', () => { state.isUserSeeking = false; });
+    els.trackSeekSlider.addEventListener('touchend', endSeek, { passive: true });
+    els.trackSeekSlider.addEventListener('change', endSeek);
+    els.trackSeekSlider.addEventListener('input', () => {
+      const rec = RECORDS[state.activeRecordIndex];
+      const ratio = Number(els.trackSeekSlider.value) / 1000;
+      if (rec && rec.type === 'local') {
+        const dur = els.customAudioEl.duration;
+        if (Number.isFinite(dur) && dur > 0) {
+          audioEngine.resetAutoCrossfade();
+          els.trackCurrentTime.textContent =
+            `${String(Math.floor((ratio * dur) / 60)).padStart(2, '0')}:${String(Math.floor((ratio * dur) % 60)).padStart(2, '0')}`;
+          if (!state.isUserSeeking) {
+            els.customAudioEl.currentTime = ratio * dur;
+          }
+        }
+      } else if (rec && rec.type === 'youtube' && !state.isUserSeeking) {
+        ytController.seekRatio(ratio);
       }
     });
 
@@ -1389,19 +1535,26 @@ import { createPomodoroController } from './pomodoro.js';
     const repeatModeBtn = document.getElementById('repeatModeBtn');
     if (repeatModeBtn) {
       repeatModeBtn.addEventListener('click', () => {
-        state.repeatMode = state.repeatMode === 'one' ? 'all' : 'one';
+        const order = ['all', 'one', 'off'];
+        const curIdx = order.indexOf(state.repeatMode);
+        state.repeatMode = order[(curIdx + 1) % order.length];
         syncRepeatUI();
         savePrefs();
-        showToast(state.repeatMode === 'one' ? 'Repeat mode: Single Track' : 'Repeat mode: Auto-Next Queue');
+        const msg = state.repeatMode === 'one'
+          ? 'Repeat: One Track'
+          : (state.repeatMode === 'all' ? 'Repeat: All (Loop Queue)' : 'Repeat: Off (Stop at End)');
+        showToast(msg);
       });
     }
 
     const ytShuffleBtn = document.getElementById('ytShuffleBtn');
     if (ytShuffleBtn) {
       ytShuffleBtn.addEventListener('click', () => {
-        const on = ytController.toggleShuffle();
-        ytShuffleBtn.classList.toggle('active', on);
-        showToast(on ? 'Playlist shuffle on' : 'Playlist shuffle off');
+        state.shuffle = !state.shuffle;
+        resetShuffleBag();
+        syncShuffleUI();
+        savePrefs();
+        showToast(state.shuffle ? 'Shuffle: ON' : 'Shuffle: OFF');
       });
     }
 
@@ -1746,6 +1899,7 @@ import { createPomodoroController } from './pomodoro.js';
           ytVideoId: parsed.videoId,
           ytListId: parsed.listId,
           ytStartIndex: parsed.startIndex || 0,
+          ytStartSeconds: parsed.startSeconds || 0,
           isCustom: true,
           bpm: 92,
           cover: thumb,
@@ -1912,6 +2066,25 @@ import { createPomodoroController } from './pomodoro.js';
       }
     });
 
+    // Network recovery for radio streams & YouTube
+    window.addEventListener('offline', () => {
+      const cur = RECORDS[state.activeRecordIndex];
+      if (state.isPlaying && cur && (cur.type === 'stream' || cur.type === 'youtube')) {
+        showToast('Network offline — waiting to reconnect...');
+      }
+    });
+    window.addEventListener('online', () => {
+      if (!state.isPlaying || !state.autoReconnect) return;
+      const cur = RECORDS[state.activeRecordIndex];
+      if (!cur) return;
+      if (cur.type === 'stream') {
+        showToast('Back online — reconnecting stream...');
+        audioEngine.reconnectActiveStream();
+      } else if (cur.type === 'youtube') {
+        ytController.retryIfPlaying();
+      }
+    });
+
     // Window resize & tab visibility
     let marqueeResizeTimer = null;
     window.addEventListener('resize', () => {
@@ -1984,6 +2157,7 @@ import { createPomodoroController } from './pomodoro.js';
     if (p.rpm === 33 || p.rpm === 45) state.rpm = p.rpm;
     if (p.vinylFinish) state.vinylFinish = p.vinylFinish;
     if (p.repeatMode) state.repeatMode = p.repeatMode;
+    if (typeof p.shuffle === 'boolean') state.shuffle = p.shuffle;
     if (typeof p.autoReconnect === 'boolean') state.autoReconnect = p.autoReconnect;
     if (typeof p.dynamicColorSync === 'boolean') state.dynamicColorSync = p.dynamicColorSync;
     if (p.themeMode) state.themeMode = p.themeMode;
@@ -2007,6 +2181,7 @@ import { createPomodoroController } from './pomodoro.js';
     applyPitch(state.pitchPercent, false);
     applyRpm(state.rpm, false);
     syncRepeatUI();
+    syncShuffleUI();
     syncSwitches();
     syncAmbienceUI();
     syncVizButtons();
