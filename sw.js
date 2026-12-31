@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vinyl-room-v2';
+const CACHE_NAME = 'vinyl-room-v3';
 const APP_SHELL = [
   './',
   './index.html',
