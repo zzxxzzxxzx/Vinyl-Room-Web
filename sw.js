@@ -1,11 +1,11 @@
-const CACHE_NAME = 'vinyl-room-v5';
+const CACHE_NAME = 'vinyl-room-v6';
 const APP_SHELL = [
   './',
   './index.html',
   './manifest.json',
-  './css/tailwind.css',
-  './css/studio.css',
-  './js/app.js',
+  './css/tailwind.css?v=6',
+  './css/studio.css?v=6',
+  './js/app.js?v=6',
   './js/utils.js',
   './js/stations.js',
   './js/storage.js',
@@ -25,7 +25,15 @@ const APP_SHELL = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)).catch(() => {})
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.all(
+        APP_SHELL.map((url) =>
+          fetch(new Request(url, { cache: 'reload' }))
+            .then((res) => (res && res.ok ? cache.put(url, res) : null))
+            .catch(() => null)
+        )
+      )
+    )
   );
   self.skipWaiting();
 });
@@ -46,12 +54,20 @@ self.addEventListener('fetch', (event) => {
   // Never intercept cross-origin audio streams, metadata APIs, or YouTube API
   if (url.origin !== self.location.origin) return;
 
-  if (req.mode === 'navigate' || url.pathname.endsWith('.html')) {
+  const isCodeAsset =
+    req.mode === 'navigate' ||
+    url.pathname.endsWith('.html') ||
+    url.pathname.endsWith('.css') ||
+    url.pathname.endsWith('.js');
+
+  if (isCodeAsset) {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-cache' })
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(req, copy));
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(req, copy));
+          }
           return res;
         })
         .catch(() => caches.match(req))
@@ -59,7 +75,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Stale-while-revalidate for local CSS, JS, and image assets
+  // Stale-while-revalidate for static images and manifest
   event.respondWith(
     caches.match(req).then((cached) => {
       const networkFetch = fetch(req)
