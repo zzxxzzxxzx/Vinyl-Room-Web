@@ -65,9 +65,12 @@ html, body {
 }
 
 /* Authentic Optical Liquid Glass - High Clarity, Specular Fresnel Bevel, Low GPU Load */
+:where(.glass-panel) {
+  overflow: hidden;
+}
+
 .glass-panel {
   position: relative;
-  overflow: hidden;
   contain: layout style paint;
   background:
     radial-gradient(120% 75% at 15% 0%, var(--glass-fill-hi) 0%, transparent 52%),
@@ -1503,10 +1506,7 @@ html, body {
   }
 }
 
-.glass-panel,
-main > section,
-.segmented-track,
-.record-card {
+:where(.glass-panel, main > section, .segmented-track, .record-card) {
   min-width: 0;
   max-width: 100%;
 }
